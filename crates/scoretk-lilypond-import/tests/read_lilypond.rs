@@ -4892,6 +4892,74 @@ fn midi_sans_tempo_n_ajoute_aucun_tempo() {
     assert_eq!(tempos(&avec), vec![(Some(90.0), false)]);
 }
 
+/// `\transpose`, `\unfoldRepeats`, `\absolute`, `\fixed` and `\relative` only
+/// wrap their argument: a `\tempo` at the very start of that argument still
+/// comes before the first note, so the hidden `\midi` tempo is left out.
+#[test]
+fn tempo_en_tete_sous_une_enveloppe_prime_sur_le_tempo_midi() {
+    for music in [
+        "\\transpose c d { \\tempo 4 = 60 c'4 }",
+        "\\unfoldRepeats { \\tempo 4 = 60 c'4 }",
+        "\\absolute { \\tempo 4 = 60 c'4 }",
+        "\\fixed c' { \\tempo 4 = 60 c'4 }",
+        "\\relative c' { \\tempo 4 = 60 c4 }",
+    ] {
+        let score = read_lilypond(&format!(
+            "\\score {{ \\fixed c' {{ {music} }} \\layout {{ }} \\midi {{ \\tempo 4 = 112 }} }}"
+        ))
+        .expect("lecture");
+        assert_eq!(tempos(&score), vec![(Some(60.0), true)], "{music}");
+    }
+}
+
+/// Clefs, keys, time signatures, partials, bars, marks and auto-beaming set
+/// up the coming music without taking time: a `\tempo` after them is still
+/// the starting tempo, so the hidden `\midi` tempo is left out.
+#[test]
+fn contexte_avant_le_tempo_ne_cache_pas_le_tempo_d_entree() {
+    for music in [
+        "\\clef bass \\key g \\major \\tempo 4 = 60 c'4",
+        "\\time 3/4 \\tempo 4 = 60 c'4",
+        "\\partial 4 \\tempo 4 = 60 c'4",
+        "\\bar \"|\" \\tempo 4 = 60 c'4",
+        "\\mark \"A\" \\tempo 4 = 60 c'4",
+        "\\autoBeamOff \\tempo 4 = 60 c'4",
+    ] {
+        let score = read_lilypond(&format!(
+            "\\score {{ \\fixed c' {{ {music} }} \\layout {{ }} \\midi {{ \\tempo 4 = 112 }} }}"
+        ))
+        .expect("lecture");
+        assert_eq!(tempos(&score), vec![(Some(60.0), true)], "{music}");
+    }
+}
+
+/// A context that is not just setup (an ottava change) may take effect at the
+/// first note: it ends the leading run, so the hidden `\midi` tempo stays
+/// before the music's own `\tempo`.
+#[test]
+fn contexte_non_transparent_avant_le_tempo_garde_le_tempo_midi() {
+    let score = read_lilypond(
+        "\\score { \\fixed c' { \\ottava 1 \\tempo 4 = 60 c'4 } \\layout { } \\midi { \\tempo 4 = 112 } }",
+    )
+    .expect("lecture");
+    assert_eq!(
+        tempos(&score),
+        vec![(Some(112.0), false), (Some(60.0), true)]
+    );
+}
+
+/// A zero-length skip before the tempo (the empty offset an ossia staff gets
+/// at position 0) is no sounding event: `\tempo` is still the starting tempo,
+/// so the hidden `\midi` tempo is left out.
+#[test]
+fn silence_nul_en_tete_ne_cache_pas_le_tempo_d_entree() {
+    let score = read_lilypond(
+        "\\score { { << \\new Staff { \\tempo 4 = 60 c'4 } { c'4 } >> } \\layout { } \\midi { \\tempo 4 = 112 } }",
+    )
+    .expect("lecture");
+    assert_eq!(tempos(&score), vec![(Some(60.0), true)]);
+}
+
 /// `midiMergeUnisons` (`scm/define-context-properties.scm:555`,
 /// `lily/midi-walker.cc:95-115`) ne joue qu'une attaque quand deux notes de
 /// même hauteur se chevauchent dans la même piste MIDI. Le modèle garde les
