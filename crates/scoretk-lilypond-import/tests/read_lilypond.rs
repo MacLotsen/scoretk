@@ -4933,19 +4933,38 @@ fn contexte_avant_le_tempo_ne_cache_pas_le_tempo_d_entree() {
     }
 }
 
-/// A context that is not just setup (an ottava change) may take effect at the
-/// first note: it ends the leading run, so the hidden `\midi` tempo stays
-/// before the music's own `\tempo`.
+/// A context before the `\tempo` does not hide it, even one that may take
+/// effect at the first note (an ottava change): in LilyPond 2.26's MIDI,
+/// `\ottava 1 \tempo 4 = 60 c4 d e f` with `\midi { \tempo 4 = 112 }` gives
+/// `[(0, 60)]`, so the hidden `\midi` tempo is left out.
 #[test]
-fn contexte_non_transparent_avant_le_tempo_garde_le_tempo_midi() {
+fn ottava_avant_le_tempo_ne_cache_pas_le_tempo_d_entree() {
     let score = read_lilypond(
         "\\score { \\fixed c' { \\ottava 1 \\tempo 4 = 60 c'4 } \\layout { } \\midi { \\tempo 4 = 112 } }",
     )
     .expect("lecture");
-    assert_eq!(
-        tempos(&score),
-        vec![(Some(112.0), false), (Some(60.0), true)]
-    );
+    assert_eq!(tempos(&score), vec![(Some(60.0), true)]);
+}
+
+/// Any `\tempo` at instant 0 replaces the `\midi` tempo, whichever voice holds
+/// it. With `\midi { \tempo 4 = 112 }`, LilyPond 2.26 gives `[(0, 60)]` for
+/// each source below: `\set Staff.instrumentName = "x" \tempo 4 = 60 c4 d e f`,
+/// `\ottava 1 \tempo 4 = 60 c4 d e f`, and a tempo in the second staff of
+/// `<< \new Staff \fixed c' { c4 d e f }
+///    \new Staff \fixed c' { \tempo 4 = 60 c4 d e f } >>`.
+#[test]
+fn tempo_a_l_instant_zero_dans_n_importe_quelle_voix_prime_sur_le_tempo_midi() {
+    for music in [
+        "\\fixed c' { \\set Staff.instrumentName = \"x\" \\tempo 4 = 60 c4 d e f }",
+        "\\fixed c' { \\ottava 1 \\tempo 4 = 60 c4 d e f }",
+        "<< \\new Staff \\fixed c' { c4 d e f } \\new Staff \\fixed c' { \\tempo 4 = 60 c4 d e f } >>",
+    ] {
+        let score = read_lilypond(&format!(
+            "\\score {{ {music} \\layout {{ }} \\midi {{ \\tempo 4 = 112 }} }}"
+        ))
+        .expect("lecture");
+        assert_eq!(tempos(&score), vec![(Some(60.0), true)], "{music}");
+    }
 }
 
 /// A zero-length skip before the tempo (the empty offset an ossia staff gets
