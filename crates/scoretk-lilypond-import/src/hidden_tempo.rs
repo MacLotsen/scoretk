@@ -31,6 +31,15 @@ fn is_tempo(entry: &SegmentAnnotation, visible: bool) -> bool {
     matches!(&entry.annotation, Annotation::Tempo(tempo) if tempo.visible == visible)
 }
 
+/// True for a visible tempo that sets a speed. A text-only `\tempo "Allegro"`
+/// changes nothing in LilyPond's MIDI, so the `\midi` tempo stays in effect.
+fn is_metronome_tempo(entry: &SegmentAnnotation) -> bool {
+    matches!(
+        &entry.annotation,
+        Annotation::Tempo(tempo) if tempo.visible && tempo.beats_per_second.is_some()
+    )
+}
+
 /// Retire les tempos masqués du `\midi` quand la musique pose un tempo visible
 /// à l'instant 0.
 ///
@@ -41,10 +50,7 @@ pub(crate) fn drop_masked_midi_tempo(score: &mut Score) {
     let visible_at_start = score.measures.iter().any(|measure| {
         measure.segments.iter().any(|segment| {
             measure.start_tick + segment.tick == Fraction::ZERO
-                && segment
-                    .annotations
-                    .iter()
-                    .any(|entry| is_tempo(entry, true))
+                && segment.annotations.iter().any(is_metronome_tempo)
         })
     });
     if !visible_at_start {

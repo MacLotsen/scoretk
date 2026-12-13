@@ -11829,3 +11829,14 @@ fn lyricsto_tilde_suivi_d_une_espace_ne_lie_pas() {
         ]
     );
 }
+
+/// A text-only `\tempo "Allegro"` at the start sets no speed: LilyPond's MIDI
+/// keeps the `\midi` tempo (112), so the hidden tempo stays.
+#[test]
+fn tempo_texte_seul_garde_le_tempo_midi() {
+    let score = read_lilypond(
+        "\\score { \\fixed c' { \\tempo \"Allegro\" c4 d e f } \\layout { } \\midi { \\tempo 4 = 112 } }",
+    )
+    .expect("lecture");
+    assert_eq!(tempos(&score), vec![(Some(112.0), false), (None, true)]);
+}
